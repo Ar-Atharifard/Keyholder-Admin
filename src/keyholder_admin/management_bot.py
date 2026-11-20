@@ -258,6 +258,8 @@ def planned(command: str, args: dict[str, Any]) -> dict[str, Any]:
 def _command(text: str, state: dict[str, Any]) -> str:
     if len(text) > 2048:
         raise ValueError("Command exceeds 2048 characters")
+    if "sale_draft" in state and not text.lstrip().startswith("/"):
+        return billing_bot.sale_draft(text, state, dispatch, CONFIRM_SECONDS, readable_result)
     try:
         words = shlex.split(text, posix=True)
     except ValueError:
@@ -274,6 +276,7 @@ def _command(text: str, state: dict[str, Any]) -> str:
         "storage",
         "billing",
         "billinghelp",
+        "sale",
     }:
         return billing_bot.command(name, words, state, dispatch, CONFIRM_SECONDS, readable_result)
     if name == "ping":
@@ -556,9 +559,10 @@ def _command(text: str, state: dict[str, Any]) -> str:
         existed = state.pop("pending", None) is not None
         existed = state.pop("picker", None) is not None or existed
         existed = state.pop("receipt_upload", None) is not None or existed
+        existed = state.pop("sale_draft", None) is not None or existed
         return "Pending operation cancelled." if existed else "No operation is pending."
     elif name == "confirm":
-        pending = state.pop("pending", None)
+        pending = state.get("pending")
         if (
             len(words) != 1
             or not isinstance(pending, dict)
@@ -567,6 +571,9 @@ def _command(text: str, state: dict[str, Any]) -> str:
         ):
             raise ValueError("Confirmation is invalid or expired")
         result = dispatch(str(pending["operation"]), dict(pending["args"]))
+        state.pop("pending", None)
+        if pending["operation"].startswith("sale-"):
+            return billing_bot.sale_result(result, readable_result)
         if pending["operation"] == "user-inbounds":
             state.pop("picker", None)
     else:
@@ -631,7 +638,7 @@ def main() -> None:
             with state_lock:
                 local = {
                     key: state[key]
-                    for key in ("pending", "picker", "receipt_upload")
+                    for key in ("pending", "picker", "receipt_upload", "sale_draft")
                     if key in state
                 }
             try:
@@ -655,7 +662,7 @@ def main() -> None:
                 logging.warning("Command execution failed: %s", type(error).__name__)
                 reply = "Operation failed or timed out. Check state before retrying a change."
             with state_lock:
-                for key in ("pending", "picker", "receipt_upload"):
+                for key in ("pending", "picker", "receipt_upload", "sale_draft"):
                     state.pop(key, None)
                     if key in local:
                         state[key] = local[key]

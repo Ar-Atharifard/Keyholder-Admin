@@ -532,7 +532,7 @@ def main(
             p.error("Specify at least one customer identity change.")
     if args.local and os.geteuid() != 0:
         p.error("--local requires root on the administration host.")
-    if args.operation.startswith("billing-"):
+    if args.operation.startswith(("billing-", "sale-")):
         try:
             return billing_cli.run(args, request)
         except CLIError as error:

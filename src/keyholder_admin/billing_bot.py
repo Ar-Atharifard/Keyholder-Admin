@@ -13,6 +13,37 @@ from typing import Any
 from uuid import uuid4
 
 
+def sale_draft(
+    reply: str | None,
+    state: dict[str, Any],
+    dispatch: Any,
+    confirmation_seconds: int,
+    render: Callable[[Any], str],
+) -> str:
+    from keyholder_admin.billing_cli import SALE_FIELDS
+
+    draft = state["sale_draft"]
+    if time.time() >= draft["expires"]:
+        state.pop("sale_draft")
+        return "Sale draft expired. Start again with /sale new or /sale record."
+    values = draft["values"]
+    fields = {**SALE_FIELDS, "reference": "Bank reference, or - to skip"}
+    field = next(name for name in fields if name not in values)
+    if reply is not None and reply.strip():
+        if field == "days" and (not reply.isascii() or not reply.isdecimal() or int(reply) < 1):
+            return "Enter the duration as a positive whole number of days."
+        values[field] = reply.strip()
+        field = next((name for name in fields if name not in values), "")
+        draft["expires"] = time.time() + confirmation_seconds
+    if field:
+        suffix = " (toman)" if field == "amount" else ""
+        return fields[field] + suffix + ". Send /cancel to discard."
+    state.pop("sale_draft")
+    words = [draft["action"], values["customer"]]
+    words += [f"{k}={v}" for k, v in values.items() if k != "customer" and v != "-"]
+    return command("sale", words, state, dispatch, confirmation_seconds, render)
+
+
 def command(
     name: str,
     words: list[str],
@@ -26,6 +57,12 @@ def command(
 
     if name == "billinghelp":
         return (
+            '/sale new USER quota=20 days=30 amount=100000 receiving_account=bank name="Name"\n'
+            "/sale record USER quota=20 days=30 amount=100000 receiving_account=bank\n"
+            "/sale new or /sale record starts a guided sale.\n"
+            "/sale list, /sale show SALE_ID, or /sale resume SALE_ID\n"
+            "/sale receipt SALE_ID — then send the image\n"
+            "Sale amounts default to toman. Verify funds before confirming a sale.\n"
             "Ledger commands use ACTION and key=value options. All money is exact text.\n"
             '/purchase create USER amount=100 unit=toman description="30 days"\n'
             "/purchase list customer=USER\n"
@@ -49,6 +86,13 @@ def command(
             "Use the CLI help for all options. /confirm CODE applies a reviewed change.\n"
             "Images are retained in Telegram too; B2 expiry does not delete chat copies."
         )
+    if name == "sale" and words and words[0] == "receipt":
+        if len(words) != 2:
+            raise ValueError("Usage: /sale receipt SALE_ID")
+        sale = dispatch("sale-show", {"id": words[1]})
+        return command(
+            "receipt", ["upload", sale["payment_id"]], state, dispatch, confirmation_seconds, render
+        )
     if name == "receipt" and words and words[0] == "upload":
         if len(words) != 2:
             raise ValueError("Usage: /receipt upload PAYMENT_ID")
@@ -66,6 +110,19 @@ def command(
         raise ValueError(
             "Use the SSH CLI receipt download --output to retrieve the original privately."
         )
+    if (
+        name == "sale"
+        and words
+        and words[0] in {"new", "record"}
+        and (len(words) == 1 or (len(words) == 2 and "=" not in words[1]))
+    ):
+        state.pop("pending", None)
+        state["sale_draft"] = {
+            "action": words[0],
+            "values": {"customer": words[1]} if len(words) == 2 else {},
+            "expires": time.time() + confirmation_seconds,
+        }
+        return sale_draft(None, state, dispatch, confirmation_seconds, render)
     if not words:
         raise ValueError("Specify an action; use /billinghelp")
     argv = [name, words[0]]
@@ -107,6 +164,7 @@ def command(
             "release-reservation",
         }
         or (name == "gift" and words[0] == "create")
+        or (name == "sale" and words[0] in {"new", "record"})
         or execute
     )
     if destructive:
@@ -116,6 +174,8 @@ def command(
             args = parser().parse_args(argv)
     except SystemExit:
         raise ValueError("Invalid ledger command; use /billinghelp or CLI help") from None
+    if name == "sale" and getattr(args, "save_link", None):
+        raise ValueError("Use the CLI to save the subscription to a file")
     payload = billing_cli.payload(args)
     if destructive:
         code = secrets.token_hex(3)
@@ -126,12 +186,30 @@ def command(
             "expires": time.time() + confirmation_seconds,
         }
         return (
-            "Review change:\n"
-            + render(payload["args"])
+            (
+                "Review verified sale. Confirm only after checking bank history.\n"
+                if name == "sale"
+                else "Review change:\n"
+            )
+            + (
+                billing_cli.sale_summary(payload["args"], activates=words[0] == "new")
+                + "\nSale ID "
+                + payload["args"]["key"]
+                if name == "sale"
+                else render(payload["args"])
+            )
             + f"\nConfirm within five minutes with /confirm {code}"
         )
     result = dispatch(payload["operation"], payload["args"])
+    if name == "sale":
+        return sale_result(result, render)
     return "Request key: " + str(payload["args"]["key"]) + "\n" + render(result)
+
+
+def sale_result(result: dict[str, Any], render: Callable[[Any], str]) -> str:
+    view = dict(result)
+    link = view.pop("subscription_url", None)
+    return render(view) + ("\nSubscription: " + link if link else "")
 
 
 def receive(

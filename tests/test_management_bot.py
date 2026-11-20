@@ -240,3 +240,32 @@ def test_config_listing_is_readable_and_keeps_copyable_ids(monkeypatch: pytest.M
     assert "ID: abc123" in output and "Name: IR | REALITY | T1" in output
     assert "ECH enabled: No" in output
     assert "private" not in output and '"configs"' not in output
+
+
+def test_guided_sale_confirms_once_and_displays_delivered_link() -> None:
+    from typing import Any
+
+    from keyholder_admin.management_bot import command
+
+    state: dict[str, Any] = {}
+    calls = []
+
+    def dispatch(operation: str, args: dict[str, Any]) -> dict[str, str]:
+        calls.append((operation, args))
+        return {"status": "activated", "subscription_url": "https://example.invalid/s/example"}
+
+    def send(text: str) -> str:
+        return command(text, state, dispatch_request=dispatch)
+
+    assert "username" in send("/sale new")
+    for answer in ("alice", "20", "30", "100000", "bank"):
+        send(answer)
+    preview = send("-")
+    assert "Review verified sale" in preview
+    assert calls == []
+    code = state["pending"]["code"]
+    assert "https://example.invalid/s/example" in send("/confirm " + code)
+    assert len(calls) == 1
+    assert calls[0][0] == "sale-new"
+    assert calls[0][1]["unit"] == "toman"
+    assert calls[0][1]["confirmed"] is True

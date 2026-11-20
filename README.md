@@ -48,6 +48,14 @@ through a protected service environment, not public configuration or shell histo
 Use `/help` in the bot. Explicit link commands expose bearer credentials to that
 administrator chat. Protect the Telegram account, token and state directory.
 
+## Sales
+
+Run `keyholder sale new` or send `/sale new` in the administrator bot for a guided
+sale. Verify the transfer in your bank history, then confirm the summary. Use
+`sale list` to find a sale and `sale resume SALE_ID` to retry pending delivery.
+`sale record` records a verified sale for an existing customer. Run
+`keyholder sale --help` or `/billinghelp` for the available commands.
+
 ## Compatibility
 
 Keyholder owns account and billing rules; this package provides the client.
