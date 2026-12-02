@@ -1,60 +1,62 @@
-# keyholder-admin
+# Keyholder Admin
 
-CLI and administrator-only Telegram client for
-[Keyholder](https://github.com/Ar-Atharifard/keyholder). Manage accounts,
-subscriptions, inbounds and billing through private access to the backend.
+A CLI and administrator-only Telegram client for [Keyholder](https://github.com/Ar-Atharifard/Marzban-Keyholder).
+Use it to manage accounts, subscriptions, inbound selections, and billing records.
 
-## Install and configure
+## How it works
 
-Requires Python 3.10+ and SSH. Install a reviewed wheel in an isolated environment:
+The CLI sends a JSON operation request over SSH to an authorized server dispatcher.
+The dispatcher connects account operations to Keyholder's authenticated admin API.
+The Telegram client calls an authorized local dispatcher. Both use the same
+[protocol-v1 operation contract](docs/development.md#dispatcher-protocol).
+
+## Install
+
+Use Python 3.10+ and an existing SSH setup. Download a wheel from
+[Releases](https://github.com/Ar-Atharifard/Keyholder-Admin/releases) when available
+and verify it against the release's `SHA256SUMS`. You can also build a wheel from
+source with `uv build`.
 
 ```sh
 uv tool install ./keyholder_admin-0.2.0-py3-none-any.whl
 ```
 
-Use the version you downloaded and verify its checksum first.
-
-Create a private JSON file and select it explicitly:
+Use the filename of the wheel you downloaded or built. The server must already
+have a compatible dispatcher and grant your SSH account access to it. Save a
+private `admin.json` with your SSH alias and dispatcher path:
 
 ```json
-{"host":"vpn-admin","remote_path":"/usr/local/lib/keyholder-admin/host.py"}
+{"host":"host-a","remote_path":"/usr/local/lib/keyholder-admin/host.py"}
 ```
 
 ```sh
-chmod 600 /absolute/path/admin.json
-export KEYHOLDER_ADMIN_CONFIG=/absolute/path/admin.json
+export KEYHOLDER_ADMIN_CONFIG="$PWD/admin.json"
 keyholder help
-keyholder user create --help
 keyholder customer list
+keyholder customer link customer_001 --save-link ./subscription.json
 ```
 
-`host` is an existing SSH alias; optional `ssh_config` selects an absolute SSH
-configuration file. Verify the server's host key. The server must already have a
-compatible, authorized dispatcher at `remote_path`: this client does not install
-one or grant privileges. No panel credentials belong in client configuration.
+The link command writes a new private file. Keep it protected like a password.
+An optional `ssh_config` field selects an absolute path to an SSH configuration file.
 
 ## Telegram
 
-`keyholder-management-bot` uses an authorized **local** dispatcher. Supply these
-through a protected service environment, not public configuration or shell history:
+Run `keyholder-management-bot` with a protected service environment:
 
 | Variable | Purpose |
 | --- | --- |
-| `KEYHOLDER_MANAGEMENT_BOT_TOKEN` | Bot token |
-| `KEYHOLDER_MANAGEMENT_ADMIN_ID` | Allowed private administrator ID |
-| `KEYHOLDER_MANAGEMENT_DISPATCHER` | Local dispatcher; defaults to `/usr/local/lib/keyholder-admin/host.py` |
-| `KEYHOLDER_MANAGEMENT_STATE` | Private state file; defaults to `/var/lib/keyholder-management-bot/state.json` |
+| `KEYHOLDER_MANAGEMENT_BOT_TOKEN` | Telegram bot token |
+| `KEYHOLDER_MANAGEMENT_ADMIN_ID` | Allowed administrator ID |
+| `KEYHOLDER_MANAGEMENT_DISPATCHER` | Path to the local dispatcher |
+| `KEYHOLDER_MANAGEMENT_STATE` | Path to the private bot state file |
 
-Use `/help` in the bot. Explicit link commands expose bearer credentials to that
-administrator chat. Protect the Telegram account, token and state directory.
+Use `/help` in the bot. Link commands return subscription credentials in the
+admin chat. Inspect account state before retrying an operation with an uncertain result.
 
-## Compatibility
+## Development and license
 
-Keyholder owns account and billing rules; this package provides the client.
-Core 0.3.0 supplies the protocol-v1 `/admin/operations` endpoint. Configure a
-compatible server dispatcher; deployment is managed separately by operators.
-Inspect current state before retrying an uncertain mutation.
+See [development and updates](docs/development.md), [contributing](CONTRIBUTING.md),
+and [security reporting](SECURITY.md). Licensed under [MIT](LICENSE).
 
-See [development, updates and protocol](docs/development.md), [Contributing](CONTRIBUTING.md)
-and [Security](SECURITY.md). Licensed under [MIT](LICENSE).
-Developed with direct assistance from OpenAI Codex; maintainers review the result.
+Developed with substantial direct assistance from OpenAI Codex. Human maintainers
+review changes and remain responsible for releases.
