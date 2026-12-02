@@ -1,6 +1,6 @@
 # Keyholder Admin
 
-A CLI and administrator-only Telegram client for [Keyholder](https://github.com/Ar-Atharifard/Marzban-Keyholder).
+A CLI and administrator-only Telegram client for [Keyholder](https://github.com/Ar-Atharifard/Keyholder).
 Use it to manage accounts, subscriptions, inbound selections, and billing records.
 
 ## How it works
