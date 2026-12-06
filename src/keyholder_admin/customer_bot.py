@@ -166,6 +166,7 @@ class Bot:
             "chat_id": actor,
             "text": f"<b>{escape(title)}</b>" + separator + escape(remainder),
             "parse_mode": "HTML",
+            "link_preview_options": '{"is_disabled":true}',
             "reply_markup": json.dumps({"inline_keyboard": rows}),
         }
         if message_id:
@@ -434,6 +435,9 @@ def main() -> None:
     while True:
         try:
             bot.notices()
+        except (OSError, ValueError, KeyError) as error:
+            logging.warning("Customer notice poll failed: %s", type(error).__name__)
+        try:
             payload = telegram(
                 token,
                 "getUpdates",

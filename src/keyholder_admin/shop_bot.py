@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import datetime
 from typing import Any
@@ -50,6 +51,8 @@ TEXT = {
             "Your service is ready\n{username} · {quota} GB\n\n"
             "Keep this subscription link private.\n{url}"
         ),
+        "ready": "Your order is complete. Open My services to manage your subscriptions.",
+        "quote_expired": "Your quote expired. Start a new order to see the current price.",
         "cancelled": "Order closed\nContact support if you already transferred money.",
         "expired": (
             "Payment window closed\n"
@@ -109,6 +112,8 @@ TEXT = {
             "سرویس آماده است\n{username} · {quota} گیگابایت\n\nلینک اشتراک را خصوصی نگه دارید.\n"
             "{url}"
         ),
+        "ready": "سفارش تکمیل شد. برای مدیریت اشتراک‌ها «سرویس‌های من» را باز کنید.",
+        "quote_expired": "مهلت پیش‌فاکتور تمام شد. برای دیدن قیمت فعلی، سفارش جدیدی ثبت کنید.",
         "cancelled": "سفارش بسته شد\nاگر واریز کرده‌اید با پشتیبانی تماس بگیرید.",
         "expired": (
             "مهلت پرداخت تمام شد\n"
@@ -327,7 +332,21 @@ class ShopBot(ui.Bot):
                     "home",
                 )
             else:
-                draw(tr("support" if state == "applied" else state), [], "home")
+                draw(tr("ready" if state == "applied" else state), [], "home")
+
+        reply = message.get("reply_to_message") or {}
+        if (
+            action == "input"
+            and actor not in self.inputs
+            and order
+            and order["status"] in {"awaiting", "expired"}
+            and (
+                message.get("photo")
+                or message.get("document")
+                or (mid and reply.get("message_id") == mid)
+            )
+        ):
+            self.inputs[actor] = ("receipt", order["id"])
 
         try:
             if action != "input":
@@ -346,8 +365,12 @@ class ShopBot(ui.Bot):
                 if order:
                     rows.insert(0, [btn("continue" if open_order else "status", "order")])
                 draw(tr("home"), rows)
-            elif action == "order" or (open_order and action in {"new", "renew", "trial"}):
+            elif order and (
+                action == "order" or (open_order and action in {"new", "renew", "trial"})
+            ):
                 show(order)
+            elif action == "order":
+                draw(tr("none"), [], "home")
             elif action == "new" or action.startswith("renew:"):
                 service = action.partition(":")[2]
                 prefix = "plan:" + service + ":"
@@ -471,33 +494,41 @@ class ShopBot(ui.Bot):
     def notices(self) -> None:
         for notice in self.api("/notices"):
             actor = notice["telegram_id"]
-            session = self.api("/session/" + actor)
-            locale = session["language"]
-            state = notice["status"]
-            values = {
-                "username": notice["username"],
-                "quota": notice["quota_gib"],
-                "url": notice.get("subscription_url", ""),
-            }
-            key = "applied" if state == "applied" and values["url"] else "cancelled"
-            buttons = [[ui.button(ui.tr(locale, "back"), "home")]]
-            if values["url"]:
-                buttons.insert(0, [ui.copy_button(TEXT[locale]["copy_link"], values["url"])])
-            if session["order"] and session["order"]["id"] == notice["id"]:
-                self.render(
-                    actor,
-                    TEXT[locale][key].format(**values),
-                    buttons,
-                    message_id=session["message_id"],
-                )
-            else:
-                ui.telegram(
-                    self.token,
-                    "sendMessage",
-                    {
-                        "chat_id": actor,
-                        "text": TEXT[locale][key].format(**values),
-                        "protect_content": "true",
-                    },
-                )
+            try:
+                self.deliver_notice(actor, notice)
+            except HTTPError as error:
+                if error.code == 429:
+                    return
+                if error.code != 403:
+                    logging.warning("Customer notice delivery failed: HTTP %s", error.code)
+                    continue
+                # Telegram has denied delivery to this chat. The order remains visible in the shop.
+            except (OSError, ValueError, KeyError) as error:
+                logging.warning("Customer notice delivery failed: %s", type(error).__name__)
+                continue
             self.api("/notices/" + notice["id"], {"telegram_id": actor})
+
+    def deliver_notice(self, actor: str, notice: dict[str, Any]) -> None:
+        session = self.api("/session/" + actor)
+        locale = session["language"]
+        url = notice.get("subscription_url")
+        key = "cancelled" if notice["status"] == "cancelled" else "applied" if url else "ready"
+        text = TEXT[locale][key].format(
+            username=notice["username"], quota=notice["quota_gib"], url=url
+        )
+        buttons = [[ui.button(ui.tr(locale, "back"), "home")]]
+        if url:
+            buttons.insert(0, [ui.copy_button(TEXT[locale]["copy_link"], url)])
+        if session["order"] and session["order"]["id"] == notice["id"]:
+            self.render(actor, text, buttons, message_id=session["message_id"])
+        else:
+            ui.telegram(
+                self.token,
+                "sendMessage",
+                {
+                    "chat_id": actor,
+                    "text": text,
+                    "protect_content": "true",
+                    "link_preview_options": '{"is_disabled":true}',
+                },
+            )

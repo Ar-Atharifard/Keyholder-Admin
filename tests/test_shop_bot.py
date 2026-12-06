@@ -1,4 +1,5 @@
 from typing import Any
+from urllib.error import HTTPError
 
 import pytest
 
@@ -67,3 +68,25 @@ def test_shop_gates_then_edits_one_message(monkeypatch: pytest.MonkeyPatch) -> N
     tap("plan::10")
     assert "five digits" in calls[-1][1]["text"]
     assert sum(action == "sendMessage" for action, _ in calls) == 1
+
+
+def test_blocked_customer_does_not_stop_later_notices(monkeypatch: pytest.MonkeyPatch) -> None:
+    bot = ShopBot("test", "test", "http://127.0.0.1:18000", "@example_channel", "@example_support")
+    acknowledgements = []
+    attempts = []
+
+    def api(path: str, data: dict[str, Any] | None = None) -> Any:
+        if path == "/notices":
+            return [{"id": str(i), "telegram_id": str(i)} for i in range(1, 4)]
+        acknowledgements.append(path)
+
+    def deliver(actor: str, notice: dict[str, Any]) -> None:
+        attempts.append(actor)
+        if actor != "3":
+            raise HTTPError("https://example.invalid", 403 if actor == "1" else 503, "", {}, None)
+
+    monkeypatch.setattr(bot, "api", api)
+    monkeypatch.setattr(bot, "deliver_notice", deliver)
+    bot.notices()
+    assert attempts == ["1", "2", "3"]
+    assert acknowledgements == ["/notices/1", "/notices/3"]
