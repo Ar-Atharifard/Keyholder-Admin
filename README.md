@@ -63,11 +63,23 @@ sale. Verify the transfer in your bank history, then confirm the summary. Use
 
 ## Telegram customer checkout
 
-The `keyholder-customer-bot` entry point is a separate private-chat Telegram
-client for a checkout-enabled Core. Owners can issue account-link invites and
-review transfers from `keyholder checkout` or `/checkout` in the management bot.
-The customer process uses a dedicated checkout credential and a separate bot
-token. Its API connection is loopback.
+The customer bot handles orders. The existing management bot receives
+receipts and review buttons. Check each transfer in your bank history before
+tapping **Approve payment**. Use **Reject** to close an invalid receipt.
+
+| Task | Management bot | CLI |
+| --- | --- | --- |
+| List orders | `/checkout` | `keyholder checkout list` |
+| Reopen an order | `/checkout show ORDER` | `keyholder checkout show ORDER` |
+| Link an existing account | `/checkout invite CUSTOMER` | `keyholder checkout invite CUSTOMER` |
+| List discount codes | `/checkout promos` | `keyholder checkout promos` |
+| Create or edit a percentage code | `/checkout promo SAVE10 10` | `keyholder checkout promo SAVE10 10` |
+| Disable a code | `/checkout promo-disable SAVE10` | `keyholder checkout promo-disable SAVE10` |
+
+Send an account invite privately. It is single-use and expires after 30 minutes.
+If approval is already recorded, a delivery retry uses the same order and payment.
+
+[Rollout and configuration](https://github.com/Ar-Atharifard/Keyholder-Infra/blob/master/docs/billing.md#customer-telegram-service)
 
 ## Development and license
 
@@ -76,11 +88,3 @@ and [security reporting](SECURITY.md). Licensed under [MIT](LICENSE).
 
 Developed with substantial direct assistance from OpenAI Codex. Human maintainers
 review changes and remain responsible for releases.
-
-To use self-service checkout, configure the fixed plan catalog in Core and
-set `KEYHOLDER_CUSTOMER_SHOP_CHANNEL` and `KEYHOLDER_CUSTOMER_SHOP_SUPPORT`
-on the customer bot. Both are Telegram usernames, including the leading `@`.
-Give the customer bot administrator access to the configured channel so it can
-verify membership. Photo review also needs `KEYHOLDER_CUSTOMER_BOT_TOKEN` in
-the protected management bot environment. The existing management bot receives
-the receipt and the approval button.
