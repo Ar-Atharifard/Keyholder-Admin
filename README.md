@@ -53,6 +53,22 @@ Run `keyholder-management-bot` with a protected service environment:
 Use `/help` in the bot. Link commands return subscription credentials in the
 admin chat. Inspect account state before retrying an operation with an uncertain result.
 
+## Sales
+
+Run `keyholder sale new` or send `/sale new` in the administrator bot for a guided
+sale. Verify the transfer in your bank history, then confirm the summary. Use
+`sale list` to find a sale and `sale resume SALE_ID` to retry pending delivery.
+`sale record` records a verified sale for an existing customer. Run
+`keyholder sale --help` or `/billinghelp` for the available commands.
+
+## Telegram customer checkout
+
+The `keyholder-customer-bot` entry point is a separate private-chat Telegram
+client for a checkout-enabled Core. Owners can issue account-link invites and
+review transfers from `keyholder checkout` or `/checkout` in the management bot.
+The customer process uses a dedicated checkout credential and a separate bot
+token. Its API connection is loopback.
+
 ## Development and license
 
 See [development and updates](docs/development.md), [contributing](CONTRIBUTING.md),
