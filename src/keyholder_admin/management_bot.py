@@ -22,7 +22,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
-from keyholder_admin import billing_bot
+from keyholder_admin import billing_bot, checkout_admin
 from keyholder_admin.component_config import settings as component_settings
 from keyholder_admin.inbounds import profile_label as profile_label
 from keyholder_admin.inbounds import profile_summary as profile_summary
@@ -42,6 +42,7 @@ BOT_COMMANDS = [
     {"command": "configs", "description": "List a customer's connection configurations"},
     {"command": "config", "description": "Retrieve one configuration URI by ID"},
     {"command": "cancel", "description": "Cancel a pending destructive operation"},
+    {"command": "checkout", "description": "Link customers and review Telegram payments"},
 ]
 
 
@@ -205,7 +206,8 @@ Inspect
 /help — This reference; /start does the same.
 /ping — Check that the bot responds.
 /backends — Configured panel/provider namespaces.
-/billinghelp — Payments, purchases, referrals, gifts and receipt images.
+/billinghelp — Payments and receipts.
+/checkout help — Link customers and review Telegram orders.
 
 Customers and links
 /users — Marzban accounts, quotas and selections.
@@ -267,6 +269,8 @@ def _command(text: str, state: dict[str, Any]) -> str:
     if not words or not words[0].startswith("/"):
         return help_text()
     name = words.pop(0).split("@", 1)[0].removeprefix("/").lower()
+    if name == "checkout":
+        return checkout_admin.command(words, dispatch)
     if name in {
         "purchase",
         "payment",
@@ -624,6 +628,11 @@ def main() -> None:
     if not TOKEN_PATTERN.fullmatch(token) or not re.fullmatch(r"[0-9]{5,20}", administrator):
         raise SystemExit("Invalid management bot configuration")
     admin_id = int(administrator)
+    checkout = (
+        checkout_admin.OwnerCheckout(token, admin_id, dispatch, telegram)
+        if os.getenv("KEYHOLDER_MANAGEMENT_CHECKOUT", "").lower() == "true"
+        else None
+    )
     path = Path(
         os.getenv("KEYHOLDER_MANAGEMENT_STATE", "/var/lib/keyholder-management-bot/state.json")
     )
@@ -644,7 +653,9 @@ def main() -> None:
             try:
                 if time.time() - created_at > OPTIONS["command_max_age_seconds"]:
                     raise ValueError("Queued command expired; send it again")
-                if isinstance(text, dict):
+                if checkout and checkout.handle(text):
+                    reply = None
+                elif isinstance(text, dict):
                     reply = billing_bot.receive(
                         token,
                         text,
@@ -669,7 +680,8 @@ def main() -> None:
                 save_state(path, state)
             logging.info("Command completed in %.2fs", time.monotonic() - started)
             try:
-                send_reply(token, admin_id, reply)
+                if reply is not None:
+                    send_reply(token, admin_id, reply)
             except Exception as error:
                 logging.warning(
                     "Reply delivery failed: %s; command will not be replayed", type(error).__name__
@@ -679,6 +691,8 @@ def main() -> None:
 
     worker = threading.Thread(target=process, name="bot-commands", daemon=True)
     worker.start()
+    if checkout:
+        checkout.start_notices()
     try:
         telegram(token, "setMyCommands", {"commands": json.dumps(BOT_COMMANDS)})
     except Exception as error:
@@ -694,7 +708,9 @@ def main() -> None:
                 {
                     "offset": str(int(state.get("offset", 0))),
                     "timeout": str(OPTIONS["poll_timeout_seconds"]),
-                    "allowed_updates": json.dumps(["message"]),
+                    "allowed_updates": json.dumps(
+                        ["message", "callback_query"] if checkout else ["message"]
+                    ),
                     "limit": str(OPTIONS["poll_batch_size"]),
                 },
             )
@@ -703,6 +719,10 @@ def main() -> None:
                 with state_lock:
                     state["offset"] = int(update["update_id"]) + 1
                     save_state(path, state)
+                if query := update.get("callback_query"):
+                    if checkout:
+                        checkout.enqueue(query, work)
+                    continue
                 message = update.get("message") or {}
                 if not authorized(message, admin_id):
                     continue

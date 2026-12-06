@@ -99,7 +99,7 @@ GROUP_HELP = {
     "customer": "Manage stable Keyholder customer registrations.",
 }
 
-from keyholder_admin import billing_cli  # noqa: E402
+from keyholder_admin import billing_cli, checkout_admin  # noqa: E402
 
 GROUP_HELP.update(billing_cli.GROUP_HELP)
 
@@ -344,6 +344,7 @@ def parser(*, extend: Any = None) -> KeyholderParser:
     if extend is not None:
         extend(group, leaf)
     billing_cli.add_parsers(group, leaf)
+    checkout_admin.add_parsers(group, leaf)
     help_command = resources.add_parser(
         "help", help="Show complete help, or help for one resource/action path"
     )
@@ -532,6 +533,24 @@ def main(
             p.error("Specify at least one customer identity change.")
     if args.local and os.geteuid() != 0:
         p.error("--local requires root on the administration host.")
+    if args.operation.startswith("checkout-"):
+        words = [args.action]
+        for field in ("customer", "order_id", "amount_toman", "received_at", "reference"):
+            if value := getattr(args, field, None):
+                words.append(value)
+        try:
+            operation, values = checkout_admin.action(words)
+            payload = {"operation": operation, "args": {**values, "backend_id": args.backend_id}}
+            result = (
+                request(args.host, payload, local=True)
+                if args.local
+                else request(args.host, payload)
+            )["result"]
+            print(checkout_admin.render(operation, result))
+            return 0
+        except (ValueError, CLIError) as error:
+            print(str(error), file=sys.stderr)
+            return 1
     if args.operation.startswith(("billing-", "sale-")):
         try:
             return billing_cli.run(args, request)

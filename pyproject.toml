@@ -3,12 +3,13 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 [project]
 name = "keyholder-admin"
-version = "0.2.0"
+version = "0.2.1"
 readme = "README.md"
 requires-python = ">=3.10"
 [project.scripts]
 keyholder = "keyholder_admin.cli:main"
 keyholder-management-bot = "keyholder_admin.management_bot:main"
+keyholder-customer-bot = "keyholder_admin.customer_bot:main"
 [project.optional-dependencies]
 dev = ["pytest>=8,<10", "ruff>=0.9,<1"]
 [tool.hatch.build.targets.wheel]

@@ -66,3 +66,11 @@ Inspect current state before retrying an uncertain mutation.
 See [development, updates and protocol](docs/development.md), [Contributing](CONTRIBUTING.md)
 and [Security](SECURITY.md). Licensed under [MIT](LICENSE).
 Developed with direct assistance from OpenAI Codex; maintainers review the result.
+
+## Telegram customer checkout
+
+The `keyholder-customer-bot` entry point is a separate private-chat Telegram
+client for a checkout-enabled Core. Owners can issue account-link invites and
+review transfers from `keyholder checkout` or `/checkout` in the management bot.
+The customer process uses a dedicated checkout credential and a separate bot
+token. Its API connection is loopback.
