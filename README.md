@@ -76,3 +76,11 @@ and [security reporting](SECURITY.md). Licensed under [MIT](LICENSE).
 
 Developed with substantial direct assistance from OpenAI Codex. Human maintainers
 review changes and remain responsible for releases.
+
+To use self-service checkout, configure the fixed plan catalog in Core and
+set `KEYHOLDER_CUSTOMER_SHOP_CHANNEL` and `KEYHOLDER_CUSTOMER_SHOP_SUPPORT`
+on the customer bot. Both are Telegram usernames, including the leading `@`.
+Give the customer bot administrator access to the configured channel so it can
+verify membership. Photo review also needs `KEYHOLDER_CUSTOMER_BOT_TOKEN` in
+the protected management bot environment. The existing management bot receives
+the receipt and the approval button.

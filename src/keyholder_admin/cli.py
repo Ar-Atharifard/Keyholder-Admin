@@ -535,7 +535,15 @@ def main(
         p.error("--local requires root on the administration host.")
     if args.operation.startswith("checkout-"):
         words = [args.action]
-        for field in ("customer", "order_id", "amount_toman", "received_at", "reference"):
+        for field in (
+            "customer",
+            "order_id",
+            "amount_toman",
+            "received_at",
+            "reference",
+            "code",
+            "percent",
+        ):
             if value := getattr(args, field, None):
                 words.append(value)
         try:

@@ -416,7 +416,17 @@ def main() -> None:
     key = os.getenv("KEYHOLDER_CHECKOUT_KEY", "")
     if not TOKEN_PATTERN.fullmatch(token) or len(key) < 32:
         raise SystemExit("Invalid checkout bot credentials")
-    bot = Bot(token, key, os.getenv("KEYHOLDER_CHECKOUT_API_URL", "http://127.0.0.1:18000"))
+    api_base = os.getenv("KEYHOLDER_CHECKOUT_API_URL", "http://127.0.0.1:18000")
+    channel = os.getenv("KEYHOLDER_CUSTOMER_SHOP_CHANNEL", "")
+    bot: Bot
+    if channel:
+        from keyholder_admin.shop_bot import ShopBot
+
+        bot = ShopBot(
+            token, key, api_base, channel, os.getenv("KEYHOLDER_CUSTOMER_SHOP_SUPPORT", "")
+        )
+    else:
+        bot = Bot(token, key, api_base)
     state_path = Path(
         os.getenv("KEYHOLDER_CUSTOMER_BOT_STATE", "/var/lib/keyholder-customer-bot/state.json")
     )
