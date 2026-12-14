@@ -202,7 +202,8 @@ def invoice_message(
     telegram: Any,
     *,
     message_id: int | None = None,
-) -> None:
+    notify: bool = False,
+) -> bool:
     rows = []
     if order.get("can_approve"):
         label = "Retry activation" if order["status"] == "applying" else "Approve payment"
@@ -223,10 +224,11 @@ def invoice_message(
                 send_receipt(token, admin_id, order["id"], receipt["file_id"], telegram)
             except (OSError, ValueError, KeyError) as error:
                 logging.warning("Receipt image unavailable: %s", type(error).__name__)
-                values["text"] += "\nImage unavailable. Reopen this order to retry loading it."
-                values["reply_markup"] = json.dumps({"inline_keyboard": []})
-                telegram(token, "sendMessage", {**values, "protect_content": "true"})
-                return
+                if not notify:
+                    values["text"] += "\nImage unavailable. Reopen this order to retry loading it."
+                    values["reply_markup"] = json.dumps({"inline_keyboard": []})
+                    telegram(token, "sendMessage", {**values, "protect_content": "true"})
+                return False
         telegram(token, "sendMessage", {**values, "protect_content": "true"})
     else:
         try:
@@ -234,6 +236,7 @@ def invoice_message(
         except HTTPError as error:
             if error.code != 400 or b"message is not modified" not in error.read(8192):
                 raise
+    return True
 
 
 def show_invoice(text: Any) -> str | None:
@@ -295,8 +298,9 @@ class OwnerCheckout:
                 for notice in self.dispatch("checkout-notices", {}):
                     sent = False
                     try:
-                        self.show(notice)
-                        sent = True
+                        sent = invoice_message(
+                            self.token, self.admin_id, notice, self.telegram, notify=True
+                        )
                     except Exception as error:
                         logging.warning("Owner checkout notice failed: %s", type(error).__name__)
                     self.dispatch(

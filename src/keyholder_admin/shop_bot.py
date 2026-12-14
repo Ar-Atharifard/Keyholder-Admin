@@ -145,7 +145,6 @@ class ShopBot(ui.Bot):
             raise ValueError("Configure a public channel and a support Telegram username")
         self.channel, self.support = channel, support
         self.inputs: dict[str, tuple[str, str]] = {}
-        self.referrals: dict[str, str] = {}
 
     def api(self, path: str, body: dict[str, Any] | None = None) -> Any:
         return super().api("/shop" + path, body)
@@ -170,12 +169,29 @@ class ShopBot(ui.Bot):
         text = message.get("text", "").strip()
         command, _, payload = text.partition(" ")
         is_start = command.split("@", 1)[0] == "/start"
+        try:
+            session = self.api("/session/" + actor)
+        except HTTPError as error:
+            if error.code != 429:
+                raise
+            if query:
+                try:
+                    ui.telegram(
+                        self.token,
+                        "answerCallbackQuery",
+                        {
+                            "callback_query_id": query["id"],
+                            "text": "Try again in a minute.",
+                        },
+                    )
+                except HTTPError:
+                    pass
+            return
         if query:
             try:
                 ui.telegram(self.token, "answerCallbackQuery", {"callback_query_id": query["id"]})
             except HTTPError:
                 pass
-        session = self.api("/session/" + actor)
         mid = session["message_id"] or self.screens.get(actor)
         if query and mid and mid != message["message_id"]:
             return
@@ -186,10 +202,9 @@ class ShopBot(ui.Bot):
         )
         order = session["order"]
         actor_body = {"telegram_id": actor}
-        if is_start and re.fullmatch(r"ref_[A-Za-z0-9_-]{1,32}", payload):
-            self.referrals[actor] = payload[4:]
-            if len(self.referrals) > 512:
-                self.referrals.pop(next(iter(self.referrals)))
+        referral = (
+            payload[4:] if is_start and re.fullmatch(r"ref_[A-Za-z0-9_-]{1,32}", payload) else ""
+        )
         if is_start and not payload.startswith("ref_") and ui.INVITE.fullmatch(payload):
             try:
                 super().api("/link", {**actor_body, "code": payload, "language": locale})
@@ -213,13 +228,14 @@ class ShopBot(ui.Bot):
             )
 
         if action.startswith("lang:"):
-            locale = ui.language(action[5:])
+            selected, _, referral = action[5:].partition(":")
+            locale = ui.language(selected)
             self.api(
                 "/start",
                 {
                     **actor_body,
                     "language": locale,
-                    "referral_code": self.referrals.pop(actor, None),
+                    "referral_code": referral or None,
                 },
             )
             session["language"] = locale
@@ -230,7 +246,10 @@ class ShopBot(ui.Bot):
             draw(
                 "Choose your language / زبان خود را انتخاب کنید",
                 [
-                    [ui.button("English", "lang:en"), ui.button("فارسی", "lang:fa")],
+                    [
+                        ui.button("English", f"lang:en:{referral}"),
+                        ui.button("فارسی", f"lang:fa:{referral}"),
+                    ],
                 ],
                 "home" if session["language"] else None,
             )
@@ -494,6 +513,7 @@ class ShopBot(ui.Bot):
     def notices(self) -> None:
         for notice in self.api("/notices"):
             actor = notice["telegram_id"]
+            sent = True
             try:
                 self.deliver_notice(actor, notice)
             except HTTPError as error:
@@ -501,12 +521,12 @@ class ShopBot(ui.Bot):
                     return
                 if error.code != 403:
                     logging.warning("Customer notice delivery failed: HTTP %s", error.code)
-                    continue
+                    sent = False
                 # Telegram has denied delivery to this chat. The order remains visible in the shop.
             except (OSError, ValueError, KeyError) as error:
                 logging.warning("Customer notice delivery failed: %s", type(error).__name__)
-                continue
-            self.api("/notices/" + notice["id"], {"telegram_id": actor})
+                sent = False
+            self.api("/notices/" + notice["id"], {"telegram_id": actor, "sent": sent})
 
     def deliver_notice(self, actor: str, notice: dict[str, Any]) -> None:
         session = self.api("/session/" + actor)

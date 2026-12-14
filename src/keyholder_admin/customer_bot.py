@@ -449,7 +449,11 @@ def main() -> None:
                 },
             )
             for update in payload["result"]:
-                bot.update(update)
+                try:
+                    bot.update(update)
+                except HTTPError as error:
+                    if error.code != 429:
+                        raise
                 state["offset"] = int(update["update_id"]) + 1
                 save_state(state_path, state)
         except Exception as error:
