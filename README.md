@@ -18,7 +18,7 @@ and verify it against the release's `SHA256SUMS`. You can also build a wheel fro
 source with `uv build`.
 
 ```sh
-uv tool install ./keyholder_admin-0.2.0-py3-none-any.whl
+uv tool install ./keyholder_admin-0.2.1-py3-none-any.whl
 ```
 
 Use the filename of the wheel you downloaded or built. The server must already
